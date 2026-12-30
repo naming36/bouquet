@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Лилии для тебя</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#0a0608}
+body{background:radial-gradient(ellipse at 50% 42%,#1d0d16 0,#12080c 40%,#0a0608 75%);font-family:Georgia,serif;color:#ffd5e0}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:pointer}
+p{position:fixed;left:16px;right:16px;margin:0;text-align:center;pointer-events:none;transition:opacity 1.2s}
+#to{top:calc(env(safe-area-inset-top,0px) + var(--tg-safe-area-inset-top,0px) + var(--tg-content-safe-area-inset-top,0px) + 14px);font-size:20px;font-style:italic}
+#hint{bottom:calc(env(safe-area-inset-bottom,0px) + var(--tg-safe-area-inset-bottom,0px) + 18px);font-size:15px;opacity:.75}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Букет розовых лилий из букв. Нажмите, чтобы раскрыть"></canvas>
+<p id="to"></p>
+<p id="hint">Нажми, чтобы раскрыть букет</p>
+<script>
+// ===== НАСТРОЙКИ =====
+const LOVE_TEXT = "ЛЮБЛЮ";          // большое признание над букетом
+const TO_NAME = "";                  // например "Аня", или оставьте пустым
+const WORDS = ["ЛЮ","БЛЮ","LILY","LOVE","СИЯЮЩИЕ","ЛИЛИИ","♥","·","✦"];
+// =====================
+
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) {
+  tg.ready(); tg.expand();
+  for (const f of [() => tg.setHeaderColor("#12080c"), () => tg.setBackgroundColor("#0a0608"), () => tg.disableVerticalSwipes()]) {
+    try { f(); } catch (e) {}
+  }
+}
+if (TO_NAME) document.getElementById("to").textContent = TO_NAME + ", это тебе";
+
+const canvas = document.getElementById("c"), ctx = canvas.getContext("2d");
+const camera = { distance: 14, pitch: 0.25 };
+const bouquet = { points: [] };
+const TAU = Math.PI * 2;
+const rnd = (a = 1, b = 0) => b + Math.random() * (a - b);
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const ease = t => t < .5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3) / 2;
+const add = (a, b, k = 1) => [a[0]+b[0]*k, a[1]+b[1]*k, a[2]+b[2]*k];
+const norm = a => { const l = Math.hypot(...a) || 1; return [a[0]/l, a[1]/l, a[2]/l]; };
+const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+
+// Поток символов из слов
+const stream = Array.from(WORDS.join(""));
+let si = 0;
+const nextChar = () => stream[si++ % stream.length];
+const love = Array.from(LOVE_TEXT.replace(/\s/g, ""));
+
+function point(material, end, char, color, size, extra = {}) {
+  bouquet.points.push(Object.assign({
+    material, end, start: end, anchor: end, position: end.slice(),
+    char, color, size, phase: rnd(TAU), delay: 0
+  }, extra));
+}
+
+// Квадратичная кривая раскрытия: start → anchor → end
+function openPetal(p, t) {
+  const e = ease(clamp(t)), a = (1-e)*(1-e), b = 2*e*(1-e), c = e*e;
+  for (let i = 0; i < 3; i++) p.position[i] = a*p.start[i] + b*p.anchor[i] + c*p.end[i];
+}
+
+function lily(center, R, index) {
+  const n = norm([center[0]*.45, .7, center[2]*.5 - .6]);
+  const u = norm(cross([0,0,1], n)), v = cross(n, u);
+  const at = (ang, r, h, side) => {
+    const c = Math.cos(ang), s = Math.sin(ang);
+    let q = add(center, u, c*r - s*side);
+    q = add(q, v, s*r + c*side);
+    return add(q, n, h);
+  };
+  for (let k = 0; k < 6; k++) {
+    const ang = k/6*TAU + index*.4, wide = k % 2 ? .82 : 1.15;
+    const delay = index*.25 + (k % 2)*.3;
+    let letter = 0;
+    for (let i = 1; i <= 12; i++) for (let j = -2; j <= 2; j++) {
+      const s = i/12, w = j/2;
+      const half = R*.29*wide*Math.sin(Math.PI*Math.pow(s, .8)*.97);
+      const open = at(ang, R*s, R*(.9*s - .68*s*s*s + .13*w*w*s + (k%2)*.04), w*half);
+      const bud = at(ang + w*.25, R*.3*Math.sin(Math.PI*s*.85) + .03, R*s*.95, w*half*.35);
+      const mid = add(at(ang, R*s*.5, R*s*1.05, w*half*.8), n, .1);
+      const edge = Math.abs(j) === 2;
+      const color = edge ? "#fff0f5" : s < .3 ? "#ff69b4" : s < .6 ? "#ff9eb5" : "#ffb6c1";
+      const rib = index === 0 && j === 0 && i > 3;   // буквы вдоль жилки главного цветка
+      point("petal", open, rib ? love[letter++ % love.length] : nextChar(),
+        rib ? "#ffffff" : color, rib ? .24 : edge ? .17 : .2, { start: bud, anchor: mid, delay });
+    }
+  }
+  for (let k = 0; k < 6; k++) {
+    const ang = k/6*TAU + .5;
+    for (let i = 1; i <= 6; i++) {
+      const s = i/6, tip = i === 6;
+      point("stamen", at(ang, R*.42*s*s, R*.95*s, 0), tip ? "♥" : "·",
+        tip ? "#ffd27a" : "#fff0f5", tip ? .2 : .22,
+        { start: at(ang, .04, R*.6*s, 0), anchor: at(ang, R*.1, R*s, 0), delay: index*.25 + .5 });
+    }
+  }
+}
+
+const bez = (a, b, c, t) => a.map((x, i) => (1-t)*(1-t)*x + 2*t*(1-t)*b[i] + t*t*c[i]);
+
+function build() {
+  const tie = [0, -2.2, 0];
+  const heads = [
+    [[0, 1.5, -.8], 1.55], [[-1.8, .9, 0], 1.25], [[1.8, 1.1, .1], 1.25],
+    [[-.8, 2.5, .8], 1.15], [[.9, -.1, -.7], 1.05]
+  ];
+  heads.forEach(([c, R], idx) => {
+    lily(c, R, idx);
+    const foot = [-c[0]*.5, -4.6 + rnd(.4), -c[2]*.5];
+    for (let i = 0; i < 46; i++) {
+      const t = i/45;
+      const q = t < .4 ? bez(foot, add(foot, tie, .2), tie, t/.4)
+                       : bez(tie, [c[0]*.15, c[1]*.4 - .5, c[2]*.15], c, (t-.4)/.6);
+      point("stem", q, i % 2 ? "|" : "l", i % 3 ? "#4a5d4e" : "#7a8f7d", .24);
+    }
+  });
+  for (const tip of [[-3, .1, -.2], [3, -.3, .2], [-2.2, -1.6, -1], [2.1, -1.8, -.9], [.3, 1.2, 1.8]]) {
+    const ctrl = [tip[0]*.4, tip[1] + .9, tip[2]*.4];
+    for (let i = 1; i <= 18; i++) for (let j = -2; j <= 2; j++) {
+      const s = i/18, q = bez(tie, ctrl, tip, s);
+      const w = j/2 * .38 * Math.sin(Math.PI*s);
+      point("leaf", [q[0] + w*.35, q[1] + w, q[2] + w*.3], j ? "❧·"[Math.abs(j)-1] : "/",
+        j ? "#4a5d4e" : "#7a8f7d", .19);
+    }
+  }
+  // Бант
+  for (let i = 0; i < 90; i++) {
+    const a = i/90*TAU;
+    point("bow", [Math.sin(a)*1.05, -2.2 + Math.sin(a*2)*.38, -.45], "♥", "#ff69b4", .15);
+    if (i < 14) for (const d of [-1, 1])
+      point("bow", [d*(.1 + i*.045), -2.3 - i*.085, -.5], "♥", "#ff9eb5", .16);
+  }
+  buildWord();
+  for (let i = 0; i < 110; i++)
+    point("dust", [rnd(-4, 4), rnd(-4.5, 5), rnd(-2.5, 2.5)], i % 4 ? "·" : "✦", "#ffb6c1", rnd(.1, .2));
+}
+
+// Признание: пиксели текста превращаются в светящиеся точки
+function buildWord() {
+  const o = document.createElement("canvas"), g = o.getContext("2d");
+  const font = "bold 90px Arial, sans-serif";
+  g.font = font;
+  o.width = Math.ceil(g.measureText(LOVE_TEXT).width) + 10; o.height = 120;
+  g.font = font; g.textBaseline = "middle"; g.fillStyle = "#fff";
+  g.fillText(LOVE_TEXT, 5, 60);
+  const data = g.getImageData(0, 0, o.width, o.height).data;
+  const k = Math.min(5.8 / o.width, .022);
+  for (let y = 0; y < o.height; y += 5) for (let x = 0; x < o.width; x += 5) {
+    if (data[(y*o.width + x)*4 + 3] < 128) continue;
+    const end = [(x - o.width/2)*k, 4.35 - (y - 60)*k, 0];
+    point("word", end, "♥", (x + y) % 3 ? "#ffb6c1" : "#fff0f5", k*7.2, {
+      start: [rnd(-4, 4), rnd(-3, 3), 0], anchor: [end[0]*1.4, end[1] - 2, 0],
+      delay: 1.4 + x/o.width
+    });
+  }
+}
+
+// Кэш светящихся символов (свечение рисуется один раз)
+const cache = new Map();
+function sprite(char, color) {
+  const key = char + color;
+  let s = cache.get(key);
+  if (!s) {
+    s = document.createElement("canvas"); s.width = s.height = 64;
+    const g = s.getContext("2d");
+    g.font = "bold 32px Georgia, serif"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.shadowColor = color.startsWith("#4") || color.startsWith("#7") ? color : "#ff69b4";
+    g.shadowBlur = 11; g.fillStyle = color;
+    g.fillText(char, 32, 33); g.fillText(char, 32, 33);
+    cache.set(key, s);
+  }
+  return s;
+}
+
+let W, H, U;
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  canvas.width = W*dpr; canvas.height = H*dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  U = Math.min(W / 7, (H - 90) / 10.4);
+}
+addEventListener("resize", resize);
+
+let now = 0, yaw = 0, tiltX = 0, tiltY = 0, drag = null;
+const waves = [], bursts = [];
+const clock = () => performance.now() / 1000;
+const born = clock();
+
+canvas.addEventListener("pointerdown", e => {
+  drag = { x: e.clientX, y: e.clientY, moved: 0 };
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener("pointermove", e => {
+  if (drag) {
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    yaw += dx*.008; camera.pitch = clamp(camera.pitch + dy*.004, -.15, .7);
+    drag.moved += Math.abs(dx) + Math.abs(dy); drag.x = e.clientX; drag.y = e.clientY;
+  } else if (e.pointerType === "mouse") {
+    tiltX = (e.clientX/W - .5)*.5; tiltY = (e.clientY/H - .5)*.2;
+  }
+});
+canvas.addEventListener("pointercancel", () => drag = null);
+canvas.addEventListener("pointerup", e => {
+  if (drag && drag.moved < 12) tap(e.clientX, e.clientY);
+  drag = null;
+});
+
+function tap(x, y) {
+  waves.push(clock() - born);
+  if (waves.length > 3) waves.shift();
+  for (let i = 0; i < 34; i++) {
+    const a = rnd(TAU), sp = rnd(40, 190);
+    bursts.push({ x, y, vx: Math.cos(a)*sp, vy: Math.sin(a)*sp - 80, life: rnd(1.2, 2.4),
+      char: i % 9 === 0 ? LOVE_TEXT : i % 3 ? "♥" : "✦",
+      color: ["#fff0f5", "#ffb6c1", "#ff69b4"][i % 3], size: i % 9 === 0 ? 18 : rnd(10, 22) });
+  }
+  if (bursts.length > 160) bursts.splice(0, bursts.length - 160);
+  document.getElementById("hint").style.opacity = 0;
+  try { tg.HapticFeedback.impactOccurred("light"); } catch (e) {}
+}
+setTimeout(() => document.getElementById("hint").style.opacity = 0, 6000);
+
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches ? .2 : 1;
+
+function frame() {
+  const t = clock() - born, dt = Math.min(t - now, .05);
+  now = t;
+  ctx.clearRect(0, 0, W, H);
+  const ay = yaw + tiltX + Math.sin(t*.28)*.45*calm;
+  const ap = camera.pitch + tiltY;
+  const cy = Math.cos(ay), sy = Math.sin(ay), cp = Math.cos(ap), sp = Math.sin(ap);
+  const D = camera.distance, float = Math.sin(t*1.1)*.07*calm;
+
+  for (const p of bouquet.points) {
+    let open = (t - .4 - p.delay) / 2.6;
+    // волна от тапа: лепестки чуть смыкаются и раскрываются заново
+    if (p.material === "petal" || p.material === "stamen") {
+      for (const w of waves) {
+        const x = t - w - (p.end[1] + 1)*.12 - p.delay*.3;
+        if (x > 0 && x < 1.8) open = Math.min(open, 1 - .6*Math.pow(Math.sin(Math.PI*x/1.8), 2));
+      }
+    }
+    openPetal(p, open);
+    let [x, y, z] = p.position, X = x, Y = y, Z = z;
+    if (p.material === "word") {            // слово всегда смотрит на зрителя
+      Y = y + Math.sin(t*2 + x)*.05*calm; Z = -1;
+    } else {
+      y += float; 
+      if (p.material === "dust") y += Math.sin(t*.6 + p.phase)*.35*calm;
+      X = x*cy - z*sy;
+      const zr = x*sy + z*cy;
+      Y = y*cp + zr*sp; Z = zr*cp - y*sp;
+    }
+    const k = D / (D + Z);
+    p.sx = W/2 + X*U*k; p.sy = H/2 - Y*U*k; p.depth = Z;
+    p.scale = p.size*U*k;
+  }
+  bouquet.points.sort((a, b) => b.depth - a.depth);
+
+  for (const p of bouquet.points) {
+    let alpha = clamp(.82 - p.depth*.16, .3, 1);
+    alpha *= .87 + .13*Math.sin(t*2.4 + p.phase);
+    if (p.material === "dust") alpha *= .6;
+    ctx.globalAlpha = alpha;
+    const d = p.scale*2;
+    ctx.drawImage(sprite(p.char, p.color), p.sx - d/2, p.sy - d/2, d, d);
+  }
+
+  for (let i = bursts.length - 1; i >= 0; i--) {
+    const b = bursts[i];
+    b.life -= dt;
+    if (b.life <= 0) { bursts.splice(i, 1); continue; }
+    b.vx *= .98; b.vy = b.vy*.98 + 45*dt;
+    b.x += b.vx*dt; b.y += b.vy*dt;
+    ctx.globalAlpha = clamp(b.life);
+    ctx.font = "bold " + b.size + "px Georgia, serif";
+    ctx.textAlign = "center"; ctx.fillStyle = b.color;
+    ctx.fillText(b.char, b.x, b.y);
+  }
+  ctx.globalAlpha = 1;
+  requestAnimationFrame(frame);
+}
+
+resize();
+build();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
